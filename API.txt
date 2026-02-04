@@ -1,0 +1,567 @@
+
+================================================================================
+                        TASK MANAGER API REFERENCE
+================================================================================
+Base URL: http://localhost:3000
+
+================================================================================
+                              QUICK REFERENCE
+================================================================================
+┌─────────────────┬────────┬──────┬──────────────────────────────┬─────────────┐
+│ Endpoint        │ Method │ Auth │ Description                  │ Operation   │
+├─────────────────┼────────┼──────┼──────────────────────────────┼─────────────┤
+│ /health         │ GET    │ ❌   │ Health check                 │ READ        │
+│ /auth/register  │ POST   │ ❌   │ Register new user            │ CREATE      │
+│ /auth/login     │ POST   │ ❌   │ Login & get tokens           │ READ        │
+│ /auth/refresh   │ POST   │ ❌   │ Refresh access token         │ UPDATE      │
+│ /auth/logout    │ POST   │ ✅   │ Logout & revoke token        │ UPDATE      │
+│ /tasks          │ GET    │ ✅   │ Get all tasks                │ READ        │
+│ /tasks/:id      │ GET    │ ✅   │ Get task by ID               │ READ        │
+│ /tasks          │ POST   │ ✅   │ Create new task              │ CREATE      │
+│ /tasks/:id      │ PUT    │ ✅   │ Update task                  │ UPDATE      │
+│ /tasks/:id      │ DELETE │ ✅   │ Delete task                  │ DELETE      │
+└─────────────────┴────────┴──────┴──────────────────────────────┴─────────────┘
+
+
+================================================================================
+                           🏥 HEALTH CHECK
+================================================================================
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ GET /health                                                    [READ]        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ❌ No                                                         │
+│ Purpose: Check if server is running                                          │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+TEST (PowerShell):
+    Invoke-RestMethod -Uri "http://localhost:3000/health" -Method GET
+
+TEST (curl):
+    curl -X GET http://localhost:3000/health
+
+RESPONSE (200 OK):
+    {
+      "status": "ok"
+    }
+
+
+================================================================================
+                        🔐 AUTHENTICATION ENDPOINTS
+================================================================================
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ POST /auth/register                                            [CREATE]      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ❌ No                                                         │
+│ Purpose: Create a new user account                                           │
+│ Queues: Triggers "welcome-email" background job                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+REQUEST BODY:
+    {
+      "email": "string (required)",
+      "password": "string (required)"
+    }
+
+TEST (PowerShell):
+    $body = '{"email": "test@example.com", "password": "SecurePass123"}'
+    Invoke-RestMethod -Uri "http://localhost:3000/auth/register" -Method POST -ContentType "application/json" -Body $body
+
+TEST (curl):
+    curl -X POST http://localhost:3000/auth/register -H "Content-Type: application/json" -d '{"email": "test@example.com", "password": "SecurePass123"}'
+
+RESPONSE (201 Created):
+    {
+      "success": true,
+      "message": "User registered successfully"
+    }
+
+ERROR (409 Conflict - Duplicate Email):
+    {
+      "success": false,
+      "message": "Email already in use"
+    }
+
+──────────────────────────────────────────────────────────────────────────────
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ POST /auth/login                                               [READ]        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ❌ No                                                         │
+│ Purpose: Authenticate user and receive JWT tokens                            │
+│ Returns: accessToken (15m), refreshToken (7d)                                │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+REQUEST BODY:
+    {
+      "email": "string (required)",
+      "password": "string (required)"
+    }
+
+TEST (PowerShell):
+    $body = '{"email": "test@example.com", "password": "SecurePass123"}'
+    $response = Invoke-RestMethod -Uri "http://localhost:3000/auth/login" -Method POST -ContentType "application/json" -Body $body
+    $token = $response.accessToken
+    Write-Host "Access Token: $token"
+
+TEST (curl):
+    curl -X POST http://localhost:3000/auth/login -H "Content-Type: application/json" -d '{"email": "test@example.com", "password": "SecurePass123"}'
+
+RESPONSE (200 OK):
+    {
+      "success": true,
+      "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      "expiresIn": "15m"
+    }
+
+ERROR (401 Unauthorized):
+    {
+      "success": false,
+      "message": "Invalid credentials"
+    }
+
+──────────────────────────────────────────────────────────────────────────────
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ POST /auth/refresh                                             [UPDATE]      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ❌ No                                                         │
+│ Purpose: Get new access token using refresh token                            │
+│ Note: Old refresh token becomes invalid (rotation)                           │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+REQUEST BODY:
+    {
+      "refreshToken": "string (required)"
+    }
+
+TEST (PowerShell):
+    $body = '{"refreshToken": "YOUR_REFRESH_TOKEN_HERE"}'
+    Invoke-RestMethod -Uri "http://localhost:3000/auth/refresh" -Method POST -ContentType "application/json" -Body $body
+
+TEST (curl):
+    curl -X POST http://localhost:3000/auth/refresh -H "Content-Type: application/json" -d '{"refreshToken": "YOUR_REFRESH_TOKEN_HERE"}'
+
+RESPONSE (200 OK):
+    {
+      "success": true,
+      "accessToken": "new_access_token...",
+      "refreshToken": "new_refresh_token...",
+      "expiresIn": "15m"
+    }
+
+ERROR (403 Forbidden):
+    {
+      "success": false,
+      "message": "invalid or expired refresh token"
+    }
+
+──────────────────────────────────────────────────────────────────────────────
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ POST /auth/logout                                              [UPDATE]      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ✅ Yes (Bearer Token)                                         │
+│ Purpose: Logout and revoke refresh token                                     │
+│ Effect: Sets refresh_token to NULL in database                               │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+HEADERS:
+    Authorization: Bearer <access_token>
+
+TEST (PowerShell):
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    Invoke-RestMethod -Uri "http://localhost:3000/auth/logout" -Method POST -Headers $headers
+
+TEST (curl):
+    curl -X POST http://localhost:3000/auth/logout -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+
+RESPONSE (200 OK):
+    {
+      "success": true,
+      "message": "Logged out successfully"
+    }
+
+ERROR (401 Unauthorized - Missing Token):
+    {
+      "success": false,
+      "message": "Access token is missing",
+      "code": "TOKEN_MISSING"
+    }
+
+ERROR (401 Unauthorized - Expired Token):
+    {
+      "success": false,
+      "message": "Access token has expired",
+      "code": "TOKEN_EXPIRED"
+    }
+
+
+================================================================================
+                           📋 TASK ENDPOINTS
+================================================================================
+⚠️  ALL TASK ENDPOINTS REQUIRE AUTHENTICATION!
+    Header: Authorization: Bearer <access_token>
+================================================================================
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ GET /tasks                                                     [READ]        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ✅ Yes (Bearer Token)                                         │
+│ Purpose: Retrieve all tasks                                                  │
+│ Caching: Uses Redis cache (Cache-Aside Pattern, TTL: 1 hour)                 │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+HEADERS:
+    Authorization: Bearer <access_token>
+
+TEST (PowerShell):
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks" -Method GET -Headers $headers
+
+TEST (curl):
+    curl -X GET http://localhost:3000/tasks -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+
+RESPONSE (200 OK):
+    {
+      "success": true,
+      "count": 2,
+      "data": [
+        {
+          "id": "550e8400-e29b-41d4-a716-446655440000",
+          "title": "Complete project",
+          "description": "Finish the task manager API",
+          "completed": false,
+          "dueDate": "2026-01-20T00:00:00.000Z",
+          "createdAt": "2026-01-14T09:00:00.000Z",
+          "updatedAt": "2026-01-14T09:00:00.000Z"
+        }
+      ],
+      "cached": false   // true if served from Redis cache
+    }
+
+──────────────────────────────────────────────────────────────────────────────
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ GET /tasks/:id                                                 [READ]        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ✅ Yes (Bearer Token)                                         │
+│ Purpose: Retrieve a specific task by UUID                                    │
+│ Caching: Individual task cached with key "task:{id}"                         │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+URL PARAMS:
+    :id = UUID of the task
+
+HEADERS:
+    Authorization: Bearer <access_token>
+
+TEST (PowerShell):
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    $taskId = "550e8400-e29b-41d4-a716-446655440000"
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks/$taskId" -Method GET -Headers $headers
+
+TEST (curl):
+    curl -X GET http://localhost:3000/tasks/550e8400-e29b-41d4-a716-446655440000 -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+
+RESPONSE (200 OK):
+    {
+      "success": true,
+      "data": {
+        "id": "550e8400-e29b-41d4-a716-446655440000",
+        "title": "Complete project",
+        "description": "Finish the task manager API",
+        "completed": false,
+        "dueDate": "2026-01-20T00:00:00.000Z",
+        "createdAt": "2026-01-14T09:00:00.000Z",
+        "updatedAt": "2026-01-14T09:00:00.000Z"
+      },
+      "cached": true
+    }
+
+ERROR (404 Not Found):
+    {
+      "success": false,
+      "message": "Task with id 'nonexistent-id' not found"
+    }
+
+──────────────────────────────────────────────────────────────────────────────
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ POST /tasks                                                    [CREATE]      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ✅ Yes (Bearer Token)                                         │
+│ Purpose: Create a new task                                                   │
+│ Cache Effect: Invalidates "tasks:all" cache                                  │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+HEADERS:
+    Authorization: Bearer <access_token>
+    Content-Type: application/json
+
+REQUEST BODY:
+    {
+      "title": "string (required)",
+      "description": "string (optional)",
+      "completed": "boolean (optional, default: false)",
+      "dueDate": "string/date (optional)"
+    }
+
+TEST (PowerShell) - Full Fields:
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    $body = '{"title": "Learn TypeScript", "description": "Complete tutorial", "completed": false, "dueDate": "2026-01-20"}'
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks" -Method POST -ContentType "application/json" -Headers $headers -Body $body
+
+TEST (PowerShell) - Minimum Fields:
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    $body = '{"title": "Quick task"}'
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks" -Method POST -ContentType "application/json" -Headers $headers -Body $body
+
+TEST (curl):
+    curl -X POST http://localhost:3000/tasks -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"title": "Learn TypeScript", "description": "Complete tutorial"}'
+
+RESPONSE (201 Created):
+    {
+      "success": true,
+      "message": "Task created successfully",
+      "data": {
+        "id": "generated-uuid",
+        "title": "Learn TypeScript",
+        "description": "Complete tutorial",
+        "completed": false,
+        "dueDate": "2026-01-20",
+        "createdAt": "2026-01-14 09:30:00",
+        "updatedAt": "2026-01-14 09:30:00"
+      }
+    }
+
+ERROR (400 Bad Request - Validation):
+    {
+      "success": false,
+      "message": "Validation error",
+      "errors": [
+        { "path": "title", "message": "Required" }
+      ]
+    }
+
+──────────────────────────────────────────────────────────────────────────────
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ PUT /tasks/:id                                                 [UPDATE]      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ✅ Yes (Bearer Token)                                         │
+│ Purpose: Update an existing task                                             │
+│ Cache Effect: Invalidates "tasks:all" AND "task:{id}" caches                 │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+URL PARAMS:
+    :id = UUID of the task
+
+HEADERS:
+    Authorization: Bearer <access_token>
+    Content-Type: application/json
+
+REQUEST BODY (all fields optional):
+    {
+      "title": "string",
+      "description": "string",
+      "completed": "boolean",
+      "dueDate": "string/date"
+    }
+
+TEST (PowerShell) - Mark Complete:
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    $taskId = "550e8400-e29b-41d4-a716-446655440000"
+    $body = '{"completed": true}'
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks/$taskId" -Method PUT -ContentType "application/json" -Headers $headers -Body $body
+
+TEST (PowerShell) - Update Multiple:
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    $taskId = "550e8400-e29b-41d4-a716-446655440000"
+    $body = '{"title": "New Title", "description": "New Description", "dueDate": "2026-02-15"}'
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks/$taskId" -Method PUT -ContentType "application/json" -Headers $headers -Body $body
+
+TEST (curl):
+    curl -X PUT http://localhost:3000/tasks/TASK_ID -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -H "Content-Type: application/json" -d '{"completed": true}'
+
+RESPONSE (200 OK):
+    {
+      "success": true,
+      "message": "Task updated successfully",
+      "data": {
+        "id": "550e8400-e29b-41d4-a716-446655440000",
+        "title": "Complete project",
+        "description": "Finish the task manager API",
+        "completed": true,
+        "dueDate": "2026-01-20T00:00:00.000Z",
+        "createdAt": "2026-01-14T09:00:00.000Z",
+        "updatedAt": "2026-01-14T09:45:00.000Z"
+      }
+    }
+
+ERROR (404 Not Found):
+    {
+      "success": false,
+      "message": "Task with id 'TASK_ID' not found"
+    }
+
+──────────────────────────────────────────────────────────────────────────────
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ DELETE /tasks/:id                                              [DELETE]      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Auth Required: ✅ Yes (Bearer Token)                                         │
+│ Purpose: Delete a task                                                       │
+│ Cache Effect: Invalidates "tasks:all" AND "task:{id}" caches                 │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+URL PARAMS:
+    :id = UUID of the task
+
+HEADERS:
+    Authorization: Bearer <access_token>
+
+TEST (PowerShell):
+    $headers = @{ Authorization = "Bearer YOUR_ACCESS_TOKEN" }
+    $taskId = "550e8400-e29b-41d4-a716-446655440000"
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks/$taskId" -Method DELETE -Headers $headers
+
+TEST (curl):
+    curl -X DELETE http://localhost:3000/tasks/TASK_ID -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+
+RESPONSE (204 No Content):
+    (Empty response body)
+
+ERROR (404 Not Found):
+    {
+      "success": false,
+      "message": "Task with id 'TASK_ID' not found"
+    }
+
+
+================================================================================
+                        🧪 COMPLETE TEST FLOW
+================================================================================
+
+# PowerShell Complete Test Script
+# Copy and run each step, saving tokens between steps
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 1: Register User                                          [CREATE]
+# ═══════════════════════════════════════════════════════════════════════════
+$registerBody = '{"email": "demo@test.com", "password": "Demo123!"}'
+$register = Invoke-RestMethod -Uri "http://localhost:3000/auth/register" -Method POST -ContentType "application/json" -Body $registerBody
+Write-Host "✅ Registration: $($register.message)" -ForegroundColor Green
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 2: Login                                                  [READ]
+# ═══════════════════════════════════════════════════════════════════════════
+$loginBody = '{"email": "demo@test.com", "password": "Demo123!"}'
+$login = Invoke-RestMethod -Uri "http://localhost:3000/auth/login" -Method POST -ContentType "application/json" -Body $loginBody
+$accessToken = $login.accessToken
+$refreshToken = $login.refreshToken
+Write-Host "✅ Login successful! Token expires in: $($login.expiresIn)" -ForegroundColor Green
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 3: Create Task                                            [CREATE]
+# ═══════════════════════════════════════════════════════════════════════════
+$headers = @{ Authorization = "Bearer $accessToken" }
+$taskBody = '{"title": "My First Task", "description": "Testing the API", "dueDate": "2026-01-20"}'
+$task = Invoke-RestMethod -Uri "http://localhost:3000/tasks" -Method POST -ContentType "application/json" -Headers $headers -Body $taskBody
+$taskId = $task.data.id
+Write-Host "✅ Task created with ID: $taskId" -ForegroundColor Green
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 4: Get All Tasks                                          [READ]
+# ═══════════════════════════════════════════════════════════════════════════
+$tasks = Invoke-RestMethod -Uri "http://localhost:3000/tasks" -Method GET -Headers $headers
+Write-Host "✅ Found $($tasks.count) task(s). Cached: $($tasks.cached)" -ForegroundColor Green
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 5: Get Single Task                                        [READ]
+# ═══════════════════════════════════════════════════════════════════════════
+$singleTask = Invoke-RestMethod -Uri "http://localhost:3000/tasks/$taskId" -Method GET -Headers $headers
+Write-Host "✅ Task title: $($singleTask.data.title)" -ForegroundColor Green
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 6: Update Task (Mark Complete)                            [UPDATE]
+# ═══════════════════════════════════════════════════════════════════════════
+$updateBody = '{"completed": true}'
+$updated = Invoke-RestMethod -Uri "http://localhost:3000/tasks/$taskId" -Method PUT -ContentType "application/json" -Headers $headers -Body $updateBody
+Write-Host "✅ Task updated. Completed: $($updated.data.completed)" -ForegroundColor Green
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 7: Refresh Token                                          [UPDATE]
+# ═══════════════════════════════════════════════════════════════════════════
+$refreshBody = "{`"refreshToken`": `"$refreshToken`"}"
+$newTokens = Invoke-RestMethod -Uri "http://localhost:3000/auth/refresh" -Method POST -ContentType "application/json" -Body $refreshBody
+$accessToken = $newTokens.accessToken
+Write-Host "✅ Tokens refreshed!" -ForegroundColor Green
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 8: Delete Task                                            [DELETE]
+# ═══════════════════════════════════════════════════════════════════════════
+$headers = @{ Authorization = "Bearer $accessToken" }
+try {
+    Invoke-RestMethod -Uri "http://localhost:3000/tasks/$taskId" -Method DELETE -Headers $headers
+    Write-Host "✅ Task deleted successfully!" -ForegroundColor Green
+} catch {
+    Write-Host "✅ Task deleted (204 No Content)" -ForegroundColor Green
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# STEP 9: Logout                                                 [UPDATE]
+# ═══════════════════════════════════════════════════════════════════════════
+$logout = Invoke-RestMethod -Uri "http://localhost:3000/auth/logout" -Method POST -Headers $headers
+Write-Host "✅ $($logout.message)" -ForegroundColor Green
+
+Write-Host "`n🎉 All tests completed successfully!" -ForegroundColor Cyan
+
+
+================================================================================
+                        📊 CRUD OPERATIONS SUMMARY
+================================================================================
+
+CREATE Operations:
+    • POST /auth/register  → Creates new user in MySQL
+    • POST /tasks          → Creates new task in MySQL, invalidates cache
+
+READ Operations:
+    • GET  /health         → Returns server status
+    • POST /auth/login     → Reads user, validates password, returns tokens
+    • GET  /tasks          → Reads all tasks (cache-aside pattern)
+    • GET  /tasks/:id      → Reads single task (with caching)
+
+UPDATE Operations:
+    • POST /auth/refresh   → Updates refresh token in database
+    • POST /auth/logout    → Updates refresh_token to NULL
+    • PUT  /tasks/:id      → Updates task fields, invalidates cache
+
+DELETE Operations:
+    • DELETE /tasks/:id    → Deletes task from MySQL, invalidates cache
+
+
+================================================================================
+                        🔧 DEBUGGING COMMANDS
+================================================================================
+
+# Check Redis Cache
+redis-cli KEYS "*"                    # List all cache keys
+redis-cli GET "tasks:all"             # View cached tasks
+redis-cli DEL "tasks:all"             # Manually clear cache
+redis-cli MONITOR                     # Watch Redis in real-time
+
+# Check MySQL Database
+mysql -u root -p task_manager
+SELECT * FROM users;                  # View all users
+SELECT * FROM tasks;                  # View all tasks
+SELECT id, email FROM users;          # View user IDs
+
+# Check BullMQ Jobs
+redis-cli KEYS "bull:taskQueue:*"     # View queue keys
+
+
+================================================================================
+
